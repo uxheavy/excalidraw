@@ -919,8 +919,10 @@ class App extends React.Component<AppProps, AppState> {
     this.history = new History(this.store);
 
     this.actionManager.registerAll(actions);
-    this.actionManager.registerAction(createUndoAction(this.history));
-    this.actionManager.registerAction(createRedoAction(this.history));
+    if (!this.props.externalHistory) {
+      this.actionManager.registerAction(createUndoAction(this.history));
+      this.actionManager.registerAction(createRedoAction(this.history));
+    }
 
     // in case internal editor APIs call this early, otherwise we need
     // to construct this in componentDidMount because componentWillUnmount
@@ -3862,9 +3864,11 @@ class App extends React.Component<AppProps, AppState> {
       });
     }
 
-    this.store.onDurableIncrementEmitter.on((increment) => {
-      this.history.record(increment.delta);
-    });
+    if (!this.props.externalHistory) {
+      this.store.onDurableIncrementEmitter.on((increment) => {
+        this.history.record(increment.delta);
+      });
+    }
 
     // per. optimmisation, only subscribe if there is the `onIncrement` prop registered, to avoid unnecessary computation
     if (this.props.onIncrement) {

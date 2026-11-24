@@ -913,6 +913,7 @@ export interface ExcalidrawProps {
    * note: only subscribes if the props.onIncrement is defined on initial render
    */
   onIncrement?: (event: DurableIncrement | EphemeralIncrement) => void;
+  externalHistory?: boolean;
   initialData?:
     | (() => MaybePromise<ExcalidrawInitialDataState | null>)
     | MaybePromise<ExcalidrawInitialDataState | null>;

@@ -74,6 +74,7 @@ const ExcalidrawBase = (props: ExcalidrawProps) => {
     onChange,
     onThemeChange,
     onIncrement,
+    externalHistory,
     initialData,
     initialState,
     onExcalidrawAPI,
@@ -217,6 +218,7 @@ const ExcalidrawBase = (props: ExcalidrawProps) => {
           onChange={onChange}
           onThemeChange={onThemeChange}
           onIncrement={onIncrement}
+          externalHistory={externalHistory}
           initialData={initialData}
           initialState={initialState}
           onExcalidrawAPI={handleExcalidrawAPI}
