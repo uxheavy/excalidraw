@@ -70,7 +70,7 @@ import {
   isFrameLikeElement,
   isImageElement,
 } from "./typeChecks";
-import { getContainingFrame } from "./frame";
+import { getContainingFrames, getContainingFramesOpacity } from "./frame";
 import { getCornerRadius } from "./utils";
 
 import { ShapeCache } from "./shape";
@@ -158,6 +158,16 @@ export type ElementRenderState = Readonly<{
   offset: RenderPositionOffset;
 }>;
 
+const getCachedFramesOpacity = (
+  element: ExcalidrawElement,
+  elementsMap: ElementsMap,
+) =>
+  getContainingFramesOpacity(
+    element,
+    elementsMap,
+    (frame) => frame.opacity || 100,
+  );
+
 /** Resolve visual state at the drawing boundary, preserving document cache keys. */
 export const resolveElementRenderState = (
   element: ExcalidrawElement,
@@ -176,15 +186,16 @@ export const resolveElementRenderState = (
     pendingFlowchartNodes,
   } = renderConfig;
   const override = elementRenderOverrides?.get(element.id);
-  const containingFrame = getContainingFrame(element, elementsMap);
-  const frameOpacity = containingFrame
-    ? clamp(
-        elementRenderOverrides?.get(containingFrame.id)?.opacity ??
-          containingFrame.opacity,
+  const frameOpacity = getContainingFramesOpacity(
+    element,
+    elementsMap,
+    (frame) =>
+      clamp(
+        elementRenderOverrides?.get(frame.id)?.opacity ?? frame.opacity,
         0,
         100,
-      )
-    : 100;
+      ),
+  );
   // Frame and element alpha multiply (50% each produces 25%).
   let opacity =
     (frameOpacity * clamp(override?.opacity ?? element.opacity, 0, 100)) /
@@ -192,7 +203,9 @@ export const resolveElementRenderState = (
   if (
     elementsPendingErasure.has(element.id) ||
     pendingFlowchartNodes?.some((node) => node.id === element.id) ||
-    (containingFrame && elementsPendingErasure.has(containingFrame.id))
+    getContainingFrames(element, elementsMap).some((frame) =>
+      elementsPendingErasure.has(frame.id),
+    )
   ) {
     opacity *= ELEMENT_READY_TO_ERASE_OPACITY / 100;
   }
@@ -338,8 +351,7 @@ const generateElementCanvas = (
     zoomValue: zoom.value,
     canvasOffsetX,
     canvasOffsetY,
-    containingFrameOpacity:
-      getContainingFrame(element, elementsMap)?.opacity || 100,
+    containingFrameOpacity: getCachedFramesOpacity(element, elementsMap),
     imageCrop: isImageElement(element) ? element.crop : null,
   };
 };
@@ -743,8 +755,7 @@ const generateElementWithCanvas = (
     !appState?.shouldCacheIgnoreZoom;
   const imageCrop = isImageElement(element) ? element.crop : null;
 
-  const containingFrameOpacity =
-    getContainingFrame(element, elementsMap)?.opacity || 100;
+  const containingFrameOpacity = getCachedFramesOpacity(element, elementsMap);
 
   if (
     !prevElementWithCanvas ||

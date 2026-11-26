@@ -1169,6 +1169,7 @@ const exportToSvg = async ({
       exportWithDarkMode,
       renderEmbeddables,
       frameRendering,
+      clipToFrame: cfg.exportingFrame ?? null,
       canvasBackgroundColor: backgroundColor,
       embedsValidationStatus: renderEmbeddables
         ? new Map(

@@ -14,7 +14,7 @@ import {
   isElbowArrow,
   isFrameLikeElement,
 } from "@excalidraw/element";
-import { getFrameChildren } from "@excalidraw/element";
+import { getContainingFrames, getFrameChildren } from "@excalidraw/element";
 
 import { getElementsInGroup } from "@excalidraw/element";
 
@@ -54,6 +54,11 @@ const deleteSelectedElements = (
   const selectedElementIds: Record<ExcalidrawElement["id"], true> = {};
 
   const elementsMap = app.scene.getNonDeletedElementsMap();
+  const isDeletedWithFrame = (el: ExcalidrawElement) =>
+    withFrameChildren &&
+    getContainingFrames(el, elementsMap).some((frame) =>
+      framesToBeDeleted.has(frame.id),
+    );
 
   const processedElements = new Set<ExcalidrawElement["id"]>();
 
@@ -79,10 +84,7 @@ const deleteSelectedElements = (
   let shouldSelectEditingGroup = true;
 
   const nextElements = elements.map((el) => {
-    if (
-      appState.selectedElementIds[el.id] ||
-      (withFrameChildren && isChildOfDeletedFrame(el))
-    ) {
+    if (appState.selectedElementIds[el.id] || isDeletedWithFrame(el)) {
       const boundElement = isBoundToContainer(el)
         ? getContainerElement(el, elementsMap)
         : null;

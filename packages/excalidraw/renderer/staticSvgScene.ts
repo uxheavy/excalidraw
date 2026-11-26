@@ -34,8 +34,9 @@ import {
 } from "@excalidraw/element";
 
 import {
-  getContainingFrame,
   getContainingFrames,
+  getContainingFramesOpacity,
+  getFramesBelow,
   isFrameClippable,
 } from "@excalidraw/element";
 
@@ -57,7 +58,7 @@ import type {
 } from "@excalidraw/element/types";
 
 import type { RenderableElementsMap, SVGRenderConfig } from "../scene/types";
-import type { AppState, BinaryFiles } from "../types";
+import type { BinaryFiles } from "../types";
 import type { Drawable } from "roughjs/bin/core";
 import type { RoughSVG } from "roughjs/bin/svg";
 
@@ -81,25 +82,25 @@ const maybeWrapNodesInFrameClipPath = (
   element: Readonly<NonDeletedExcalidrawElement>,
   root: SVGElement,
   nodes: SVGElement[],
-  frameRendering: AppState["frameRendering"],
+  { frameRendering, clipToFrame }: SVGRenderConfig,
   elementsMap: RenderableElementsMap,
 ) => {
   if (
     !frameRendering.enabled ||
-    !frameRendering.clip ||
+    !(frameRendering.clip || clipToFrame) ||
     !isFrameClippable(element, elementsMap)
   ) {
     return null;
   }
-  return getContainingFrames(element, elementsMap).reduce<SVGElement | null>(
-    (wrapped, frame) => {
-      const g = root.ownerDocument.createElementNS(SVG_NS, "g");
-      g.setAttributeNS(SVG_NS, "clip-path", `url(#${frame.id})`);
-      (wrapped ? [wrapped] : nodes).forEach((node) => g.appendChild(node));
-      return g;
-    },
-    null,
-  );
+  const clippingFrames = clipToFrame
+    ? getFramesBelow(element, clipToFrame.id, elementsMap)
+    : getContainingFrames(element, elementsMap);
+  return clippingFrames.reduce<SVGElement | null>((wrapped, frame) => {
+    const g = root.ownerDocument.createElementNS(SVG_NS, "g");
+    g.setAttributeNS(SVG_NS, "clip-path", `url(#${frame.id})`);
+    (wrapped ? [wrapped] : nodes).forEach((node) => g.appendChild(node));
+    return g;
+  }, null);
 };
 
 const renderElementToSvg = (
@@ -153,8 +154,7 @@ const renderElementToSvg = (
   };
 
   const opacity =
-    ((getContainingFrame(element, elementsMap)?.opacity ?? 100) *
-      element.opacity) /
+    (getContainingFramesOpacity(element, elementsMap) * element.opacity) /
     10000;
 
   switch (element.type) {
@@ -269,7 +269,7 @@ const renderElementToSvg = (
         element,
         root,
         [group],
-        renderConfig.frameRendering,
+        renderConfig,
         elementsMap,
       );
 
@@ -301,7 +301,7 @@ const renderElementToSvg = (
         element,
         root,
         [node],
-        renderConfig.frameRendering,
+        renderConfig,
         elementsMap,
       );
 
@@ -512,7 +512,7 @@ const renderElementToSvg = (
         element,
         root,
         [group, maskPath],
-        renderConfig.frameRendering,
+        renderConfig,
         elementsMap,
       );
       if (g) {
@@ -578,7 +578,7 @@ const renderElementToSvg = (
         element,
         root,
         [wrapper],
-        renderConfig.frameRendering,
+        renderConfig,
         elementsMap,
       );
 
@@ -740,7 +740,7 @@ const renderElementToSvg = (
           element,
           root,
           [g],
-          renderConfig.frameRendering,
+          renderConfig,
           elementsMap,
         );
         addToRoot(clipG || g, element);
@@ -845,7 +845,7 @@ const renderElementToSvg = (
           element,
           root,
           [node],
-          renderConfig.frameRendering,
+          renderConfig,
           elementsMap,
         );
 

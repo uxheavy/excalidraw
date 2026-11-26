@@ -10,9 +10,11 @@ import { getElementsInGroup } from "./groups";
 import { syncMovedIndices } from "./fractionalIndex";
 import { getSelectedElements } from "./selection";
 import { getBoundTextElement, getContainerElement } from "./textElement";
+import { getContainingFrames, isElementDescendantOfFrame } from "./frame";
 
 import type { Scene } from "./Scene";
 import type {
+  ElementsMap,
   ExcalidrawArrowElement,
   ExcalidrawElement,
   ExcalidrawFrameLikeElement,
@@ -21,9 +23,25 @@ import type {
   OrderedExcalidrawElement,
 } from "./types";
 
-const isOfTargetFrame = (element: ExcalidrawElement, frameId: string) => {
-  return element.frameId === frameId || element.id === frameId;
+const isOfTargetFrame = (
+  element: ExcalidrawElement,
+  frameId: string,
+  elementsMap: ElementsMap,
+) => {
+  return (
+    element.id === frameId ||
+    isElementDescendantOfFrame(element, frameId, elementsMap)
+  );
 };
+
+const getOutermostMovedFrame = (
+  element: ExcalidrawElement,
+  elementsMap: ElementsMap,
+  movedFrameIds: ReadonlySet<ExcalidrawFrameLikeElement["id"]>,
+) =>
+  getContainingFrames(element, elementsMap).findLast((frame) =>
+    movedFrameIds.has(frame.id),
+  );
 
 /**
  * Returns indices of elements to move based on selected elements.
@@ -130,10 +148,11 @@ const getContiguousFrameRangeElements = (
   allElements: readonly ExcalidrawElement[],
   frameId: ExcalidrawFrameLikeElement["id"],
 ) => {
+  const elementsMap = arrayToMap(allElements);
   let rangeStart = -1;
   let rangeEnd = -1;
   allElements.forEach((element, index) => {
-    if (isOfTargetFrame(element, frameId)) {
+    if (isOfTargetFrame(element, frameId, elementsMap)) {
       if (rangeStart === -1) {
         rangeStart = index;
       }
@@ -234,6 +253,13 @@ const getTargetIndex = (
     return -1;
   }
 
+  const getFrameEdgeIndex = (frameId: ExcalidrawFrameLikeElement["id"]) => {
+    const frameElements = getContiguousFrameRangeElements(elements, frameId);
+    return elements.indexOf(
+      frameElements[direction === "left" ? 0 : frameElements.length - 1],
+    );
+  };
+
   if (appState.editingGroupId) {
     if (
       // candidate element is a sibling in current editing group → return
@@ -257,16 +283,19 @@ const getTargetIndex = (
     !containingFrame &&
     (nextElement.frameId || isFrameLikeElement(nextElement))
   ) {
-    const frameElements = getContiguousFrameRangeElements(
-      elements,
-      nextElement.frameId || nextElement.id,
+    const outermostFrame = getContainingFrames(
+      nextElement,
+      arrayToMap(elements),
+    ).at(-1);
+    return getFrameEdgeIndex(
+      outermostFrame?.id ?? (nextElement.frameId || nextElement.id),
     );
-    return direction === "left"
-      ? elements.indexOf(frameElements[0])
-      : elements.indexOf(frameElements[frameElements.length - 1]);
   }
 
   if (!nextElement.groupIds.length) {
+    if (isFrameLikeElement(nextElement)) {
+      return getFrameEdgeIndex(nextElement.id);
+    }
     return (
       getTargetIndexAccountingForBinding(
         nextElement,
@@ -286,13 +315,14 @@ const getTargetIndex = (
   const elementsInSiblingGroup = getElementsInGroup(elements, siblingGroupId);
 
   if (elementsInSiblingGroup.length) {
-    // assumes getElementsInGroup() returned elements are sorted
-    // by zIndex (ascending)
+    const edgeIndices = elementsInSiblingGroup.map((element) =>
+      isFrameLikeElement(element)
+        ? getFrameEdgeIndex(element.id)
+        : elements.indexOf(element),
+    );
     return direction === "left"
-      ? elements.indexOf(elementsInSiblingGroup[0])
-      : elements.indexOf(
-          elementsInSiblingGroup[elementsInSiblingGroup.length - 1],
-        );
+      ? Math.min(...edgeIndices)
+      : Math.max(...edgeIndices);
   }
 
   return candidateIndex;
@@ -363,17 +393,20 @@ const shiftElementsByOne = (
       .filter((idx) => isFrameLikeElement(elements[idx]))
       .map((idx) => elements[idx].id),
   );
+  const elementsMap = arrayToMap(originalElements);
 
   groupedIndices.forEach((indices, i) => {
     const leadingIndex = indices[0];
     const trailingIndex = indices[indices.length - 1];
     const boundaryIndex = direction === "left" ? leadingIndex : trailingIndex;
 
-    const containingFrame = indices.some((idx) => {
-      const el = elements[idx];
-      return el.frameId && selectedFrames.has(el.frameId);
-    })
-      ? null
+    const movedFrame = indices
+      .map((idx) =>
+        getOutermostMovedFrame(elements[idx], elementsMap, selectedFrames),
+      )
+      .find(Boolean);
+    const containingFrame = movedFrame
+      ? movedFrame.frameId
       : elements[boundaryIndex]?.frameId;
 
     const targetIndex = getTargetIndex(
@@ -447,13 +480,14 @@ const shiftElementsToEnd = (
 
   const targetElementsMap = getTargetElementsMap(elements, indicesToMove);
   const displacedElements: ExcalidrawElement[] = [];
+  const elementsMap = arrayToMap(elements);
 
   let leadingIndex: number | undefined;
   let trailingIndex: number | undefined;
   if (direction === "left") {
     if (containingFrame) {
       leadingIndex = findIndex(elements, (el) =>
-        isOfTargetFrame(el, containingFrame),
+        isOfTargetFrame(el, containingFrame, elementsMap),
       );
     } else if (appState.editingGroupId) {
       const groupElements = getElementsInGroup(
@@ -471,8 +505,13 @@ const shiftElementsToEnd = (
     trailingIndex = indicesToMove[indicesToMove.length - 1];
   } else {
     if (containingFrame) {
+      const movesFrame = Array.from(targetElementsMap.values()).some(
+        isFrameLikeElement,
+      );
       trailingIndex = findLastIndex(elements, (el) =>
-        isOfTargetFrame(el, containingFrame),
+        movesFrame
+          ? isElementDescendantOfFrame(el, containingFrame, elementsMap)
+          : isOfTargetFrame(el, containingFrame, elementsMap),
       );
     } else if (appState.editingGroupId) {
       const groupElements = getElementsInGroup(
@@ -565,6 +604,7 @@ function shiftElementsAccountingForFrames(
   } = { regularElements: [], frameChildren: new Map() };
 
   const fullySelectedFrames = new Set<ExcalidrawFrameLikeElement["id"]>();
+  const elementsMap = arrayToMap(allElements);
 
   for (const element of allElements) {
     if (elementsToMove.has(element.id) && isFrameLikeElement(element)) {
@@ -574,21 +614,17 @@ function shiftElementsAccountingForFrames(
 
   for (const element of allElements) {
     if (elementsToMove.has(element.id)) {
-      if (
-        isFrameLikeElement(element) ||
-        (element.frameId && fullySelectedFrames.has(element.frameId))
-      ) {
-        frameAwareContiguousElementsToMove.regularElements.push(element);
-      } else if (!element.frameId) {
+      const { frameId } =
+        getOutermostMovedFrame(element, elementsMap, fullySelectedFrames) ??
+        element;
+      if (!frameId) {
         frameAwareContiguousElementsToMove.regularElements.push(element);
       } else {
         const frameChildren =
-          frameAwareContiguousElementsToMove.frameChildren.get(
-            element.frameId,
-          ) || [];
+          frameAwareContiguousElementsToMove.frameChildren.get(frameId) || [];
         frameChildren.push(element);
         frameAwareContiguousElementsToMove.frameChildren.set(
-          element.frameId,
+          frameId,
           frameChildren,
         );
       }

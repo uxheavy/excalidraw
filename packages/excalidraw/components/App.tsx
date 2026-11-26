@@ -6090,22 +6090,24 @@ class App extends React.Component<AppProps, AppState> {
    */
   isClippedByFrameAt(x: number, y: number, element: ExcalidrawElement) {
     const elementsMap = this.scene.getNonDeletedElementsMap();
-    const containingFrame = getContainingFrame(element, elementsMap);
-    if (containingFrame && !isNonDeletedElement(containingFrame)) {
+    const containingFrames = getContainingFrames(element, elementsMap);
+    if (containingFrames.some((frame) => !isNonDeletedElement(frame))) {
       console.error("[NONDELETED][INVARIANT] Containing frame is deleted");
     }
     return (
-      !!containingFrame &&
       this.state.frameRendering.enabled &&
       this.state.frameRendering.clip &&
       // iframe-like elements are rendered as DOM overlays and are not
       // visually clipped by their containing frames
       !isIframeLikeElement(element) &&
       isFrameClippable(element, elementsMap) &&
-      !isCursorInFrame(
-        { x, y },
-        containingFrame as NonDeleted<ExcalidrawFrameLikeElement>,
-        elementsMap,
+      containingFrames.some(
+        (frame) =>
+          !isCursorInFrame(
+            { x, y },
+            frame as NonDeleted<ExcalidrawFrameLikeElement>,
+            elementsMap,
+          ),
       )
     );
   }
@@ -10393,10 +10395,13 @@ class App extends React.Component<AppProps, AppState> {
       }
     });
 
+    const elementsMap = this.scene.getElementsMapIncludingDeleted();
     const elements = this.scene.getElementsIncludingDeleted().map((ele) => {
       if (
         this.elementsPendingErasure.has(ele.id) ||
-        (ele.frameId && this.elementsPendingErasure.has(ele.frameId)) ||
+        getContainingFrames(ele, elementsMap).some((frame) =>
+          this.elementsPendingErasure.has(frame.id),
+        ) ||
         (isBoundToContainer(ele) &&
           this.elementsPendingErasure.has(ele.containerId))
       ) {

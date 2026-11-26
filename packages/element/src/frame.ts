@@ -110,6 +110,16 @@ const getFrameInnerBounds = (
   return [x1 - PRECISION, y1 - PRECISION, x2 + PRECISION, y2 + PRECISION];
 };
 
+const getChildFrameIds = (
+  elements: ElementsMapOrArray,
+  frameId: ExcalidrawFrameLikeElement["id"],
+) =>
+  new Set(
+    getFrameChildren(elements, frameId)
+      .filter(isFrameLikeElement)
+      .map(({ id }) => id),
+  );
+
 export const getElementsCompletelyInFrame = (
   elements: readonly ExcalidrawElement[],
   frame: ExcalidrawFrameLikeElement,
@@ -126,6 +136,8 @@ export const getElementsCompletelyInFrame = (
       shouldIgnoreElementFromSelection,
       includeStroke: false,
     }),
+    undefined,
+    getChildFrameIds(elements, frame.id),
   ).filter(
     (element) =>
       (!isFrameLikeElement(element) && !element.frameId) ||
@@ -412,6 +424,7 @@ export const getElementsInNewFrame = (
     omitGroupsContainingFrameLikes(
       elements,
       getElementsCompletelyInFrame(elements, frame, elementsMap),
+      getChildFrameIds(elements, frame.id),
     ),
     frame,
     elementsMap,
@@ -495,6 +508,30 @@ export const isElementDescendantOfFrame = (
   element.frameId === frameId ||
   getContainingFrames(element, elementsMap).some(
     (frame) => frame.frameId === frameId,
+  );
+
+export const getFrameDescendants = (
+  allElements: ElementsMapOrArray,
+  frameId: ExcalidrawFrameLikeElement["id"],
+) => {
+  const elementsMap = arrayToMap(allElements);
+
+  return Array.from(allElements.values()).filter(
+    (element) =>
+      element.id !== frameId &&
+      isElementDescendantOfFrame(element, frameId, elementsMap),
+  );
+};
+
+export const getContainingFramesOpacity = (
+  element: ExcalidrawElement,
+  elementsMap: ElementsMap,
+  getFrameOpacity: (frame: ExcalidrawFrameLikeElement) => number = (frame) =>
+    frame.opacity,
+) =>
+  getContainingFrames(element, elementsMap).reduce(
+    (opacity, frame) => (opacity * getFrameOpacity(frame)) / 100,
+    100,
   );
 
 export const getInnermostFrame = <T extends ExcalidrawFrameLikeElement>(
@@ -635,6 +672,7 @@ export const addElementsToFrame = <T extends ElementsMapOrArray>(
   allElements: T,
   elementsToAdd: ExcalidrawElement[],
   frame: ExcalidrawFrameLikeElement,
+  keptFrameIds = getChildFrameIds(allElements, frame.id),
 ): T => {
   const elementsMap = arrayToMap(allElements);
   const commonFrameId = getCommonFrameId(elementsToAdd);
@@ -655,6 +693,7 @@ export const addElementsToFrame = <T extends ElementsMapOrArray>(
   for (const element of omitGroupsContainingFrameLikes(
     allElements,
     elementsToAdd,
+    keptFrameIds,
   )) {
     if (
       (isFrameLikeElement(element) &&
@@ -698,8 +737,16 @@ export const addElementsToFrame = <T extends ElementsMapOrArray>(
     return allElements;
   }
 
+  const movedElements = new Set(
+    Array.from(finalElementsToAdd).flatMap((element) =>
+      isFrameLikeElement(element)
+        ? [...getFrameDescendants(allElements, element.id), element]
+        : [element],
+    ),
+  );
+
   const otherElements = Array.from(allElements.values()).filter(
-    (element) => !finalElementsToAdd.has(element),
+    (element) => !movedElements.has(element),
   );
   const insertionIndex = getFrameChildrenInsertionIndex(
     otherElements,
@@ -712,11 +759,11 @@ export const addElementsToFrame = <T extends ElementsMapOrArray>(
 
   const reorderedElements = [
     ...otherElements.slice(0, insertionIndex),
-    ...finalElementsToAdd,
+    ...movedElements,
     ...otherElements.slice(insertionIndex),
   ];
 
-  syncMovedIndices(reorderedElements, arrayToMap([...finalElementsToAdd]));
+  syncMovedIndices(reorderedElements, arrayToMap([...movedElements]));
 
   return (
     Array.isArray(allElements)
@@ -847,10 +894,12 @@ export const replaceAllElementsInFrame = <T extends ExcalidrawElement>(
   nextElementsInFrame: ExcalidrawElement[],
   frame: ExcalidrawFrameLikeElement,
 ): T[] => {
+  const keptFrameIds = getChildFrameIds(allElements, frame.id);
   const nextElements = addElementsToFrame(
     removeAllElementsFromFrame(allElements, frame),
     nextElementsInFrame,
     frame,
+    keptFrameIds,
   ).slice();
   removeArrowsWithoutEndInFrame(nextElementsInFrame, arrayToMap(nextElements));
   return nextElements;
@@ -913,6 +962,7 @@ export const omitGroupsContainingFrameLikes = (
    * don't have to filter all elements unnecessarily
    */
   selectedElements?: readonly ExcalidrawElement[],
+  keptFrameIds?: ReadonlySet<ExcalidrawFrameLikeElement["id"]>,
 ) => {
   const uniqueGroupIds = new Set<string>();
   const elements = selectedElements || allElements;
@@ -927,8 +977,8 @@ export const omitGroupsContainingFrameLikes = (
   const rejectedGroupIds = new Set<string>();
   for (const groupId of uniqueGroupIds) {
     if (
-      getElementsInGroup(allElements, groupId).some((el) =>
-        isFrameLikeElement(el),
+      getElementsInGroup(allElements, groupId).some(
+        (el) => isFrameLikeElement(el) && !keptFrameIds?.has(el.id),
       )
     ) {
       rejectedGroupIds.add(groupId);
@@ -1090,6 +1140,16 @@ export const getClippingFrames = (
   return [...frames.values()];
 };
 
+export const getFramesBelow = (
+  element: ExcalidrawElement,
+  frameId: ExcalidrawFrameLikeElement["id"],
+  elementsMap: ElementsMap,
+) => {
+  const frames = getContainingFrames(element, elementsMap);
+  const index = frames.findIndex((frame) => frame.id === frameId);
+  return index === -1 ? [] : frames.slice(0, index);
+};
+
 export const shouldApplyFrameClip = (
   element: ExcalidrawElement,
   frame: ExcalidrawFrameLikeElement,
@@ -1189,7 +1249,13 @@ export const getElementsOverlappingFrame = <T extends ExcalidrawElement>(
       // exclude elements which are overlapping, but are in a different frame,
       // and thus invisible in target frame (unless not clipped by theirs)
       (!target.frameId ||
-        target.frameId === frame.id ||
+        (isElementDescendantOfFrame(target, frame.id, elementsMap) &&
+          getFramesBelow(target, frame.id, elementsMap).every((between) =>
+            doBoundsIntersect(
+              getElementBounds(between, elementsMap),
+              frameBounds,
+            ),
+          )) ||
         !isFrameClippable(target, elementsMap)) &&
       doBoundsIntersect(getElementBounds(target, elementsMap), frameBounds)
     );

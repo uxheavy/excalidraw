@@ -39,6 +39,7 @@ import {
   getElementBounds,
   pointInsideBounds,
 } from "./bounds";
+import { getContainingFrames } from "./frame";
 import {
   hasBoundTextElement,
   isBindableElement,
@@ -290,19 +291,12 @@ const isPointClippedByEnclosingFrame = (
   element: ExcalidrawElement,
   point: Readonly<GlobalPoint>,
   elementsMap: ElementsMap,
-) => {
-  if (!element.frameId) {
-    return false;
-  }
-
-  const enclosingFrame = elementsMap.get(element.frameId);
-
-  return (
-    !!enclosingFrame &&
-    isFrameLikeElement(enclosingFrame) &&
-    !pointInsideBounds(point, getElementBounds(enclosingFrame, elementsMap))
+) =>
+  getContainingFrames(element, elementsMap).some(
+    (frame) =>
+      isFrameLikeElement(frame) &&
+      !pointInsideBounds(point, getElementBounds(frame, elementsMap)),
   );
-};
 
 const bindableElementBorderDistanceIfClose = (
   element: NonDeleted<ExcalidrawBindableElement>,

@@ -16,6 +16,7 @@ import {
 import {
   elementOverlapsWithFrame,
   getClippingFrames,
+  getFramesBelow,
   getTargetFrame,
   isFrameClippable,
   shouldApplyFrameClip,
@@ -432,6 +433,13 @@ const _renderStaticScene = ({
     element: NonDeletedExcalidrawElement,
     renderState: ElementRenderState,
   ) => {
+    if (renderConfig.clipToFrame && isFrameClippable(element, elementsMap)) {
+      getFramesBelow(element, renderConfig.clipToFrame.id, elementsMap).forEach(
+        (frame) => {
+          frameClip(frame, context, renderConfig, appState);
+        },
+      );
+    }
     if (
       !(element.frameId || appState.frameToHighlight?.id) ||
       !appState.frameRendering.enabled ||

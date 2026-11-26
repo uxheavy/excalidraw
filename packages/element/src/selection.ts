@@ -13,7 +13,7 @@ import {
   isFrameLikeElement,
   isTextElement,
 } from "./typeChecks";
-import { getFrameChildren } from "./frame";
+import { getFrameDescendants } from "./frame";
 
 import { isNonDeletedElement } from ".";
 
@@ -194,11 +194,12 @@ export const getSelectedElements = (
     const elementsToInclude: NonDeletedExcalidrawElement[] = [];
     selectedElements.forEach((element) => {
       if (isFrameLikeElement(element)) {
-        getFrameChildren(elements, element.id).forEach(
-          (e) =>
-            !addedElements.has(e.id) &&
-            elementsToInclude.push(e as NonDeletedExcalidrawElement),
-        );
+        getFrameDescendants(elements, element.id).forEach((e) => {
+          if (!addedElements.has(e.id)) {
+            addedElements.add(e.id);
+            elementsToInclude.push(e as NonDeletedExcalidrawElement);
+          }
+        });
       }
       elementsToInclude.push(element);
     });

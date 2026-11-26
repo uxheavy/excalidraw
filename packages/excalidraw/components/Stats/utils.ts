@@ -14,7 +14,7 @@ import {
   isInGroup,
 } from "@excalidraw/element";
 
-import { getFrameChildren } from "@excalidraw/element";
+import { getFrameDescendants } from "@excalidraw/element";
 
 import {
   getFrameArrowIdsToReattach,
@@ -194,7 +194,7 @@ export const moveElement = (
   }
 
   if (isFrameLikeElement(originalElement)) {
-    const originalChildren = getFrameChildren(
+    const originalChildren = getFrameDescendants(
       originalElementsMap,
       originalElement.id,
     );

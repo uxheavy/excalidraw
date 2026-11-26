@@ -54,7 +54,7 @@ import {
 import { intersectElementWithLineSegment } from "./collision";
 import {
   elementOverlapsWithFrame,
-  getContainingFrame,
+  getContainingFrames,
   isFrameClippable,
 } from "./frame";
 
@@ -1588,16 +1588,6 @@ export const elementsOverlappingBBox = <T extends ExcalidrawElement>({
       continue;
     }
 
-    // Track only selectable top-level group members, so ignored elements such
-    // as bound text and locked elements don't affect group selection.
-    const groupId = element.groupIds.at(-1);
-    if (groupId) {
-      if (!groups[groupId]) {
-        groups[groupId] = [];
-      }
-      groups[groupId].push(element);
-    }
-
     const strokeWidth = includeStroke ? element.strokeWidth : 0;
     let labelAABB: Bounds | null = null;
     let elementAABB = getElementBounds(element, elementsMap);
@@ -1628,28 +1618,47 @@ export const elementsOverlappingBBox = <T extends ExcalidrawElement>({
 
     // Clip element bounds by its containing frame (if any), since only the
     // visible (frame-clipped) portion of the element is relevant for selection.
-    const associatedFrame = getContainingFrame(element, elementsMap);
+    const containingFrames = getContainingFrames(element, elementsMap);
     if (
-      associatedFrame &&
+      containingFrames.length &&
       isFrameClippable(element, elementsMap) &&
-      elementOverlapsWithFrame(element, associatedFrame, elementsMap)
+      elementOverlapsWithFrame(element, containingFrames[0], elementsMap)
     ) {
-      const frameAABB = getElementBounds(associatedFrame, elementsMap);
-      elementAABB = [
-        Math.max(elementAABB[0], frameAABB[0]),
-        Math.max(elementAABB[1], frameAABB[1]),
-        Math.min(elementAABB[2], frameAABB[2]),
-        Math.min(elementAABB[3], frameAABB[3]),
-      ] as Bounds;
+      for (const frame of containingFrames) {
+        const frameAABB = getElementBounds(frame, elementsMap);
+        elementAABB = [
+          Math.max(elementAABB[0], frameAABB[0]),
+          Math.max(elementAABB[1], frameAABB[1]),
+          Math.min(elementAABB[2], frameAABB[2]),
+          Math.min(elementAABB[3], frameAABB[3]),
+        ] as Bounds;
 
-      labelAABB = labelAABB
-        ? ([
-            Math.max(labelAABB[0], frameAABB[0]),
-            Math.max(labelAABB[1], frameAABB[1]),
-            Math.min(labelAABB[2], frameAABB[2]),
-            Math.min(labelAABB[3], frameAABB[3]),
-          ] as Bounds)
-        : null;
+        labelAABB = labelAABB
+          ? ([
+              Math.max(labelAABB[0], frameAABB[0]),
+              Math.max(labelAABB[1], frameAABB[1]),
+              Math.min(labelAABB[2], frameAABB[2]),
+              Math.min(labelAABB[3], frameAABB[3]),
+            ] as Bounds)
+          : null;
+      }
+
+      if (
+        containingFrames.length > 1 &&
+        (elementAABB[0] > elementAABB[2] || elementAABB[1] > elementAABB[3])
+      ) {
+        continue;
+      }
+    }
+
+    // Track only selectable top-level group members, so ignored elements such
+    // as bound text and locked elements don't affect group selection.
+    const groupId = element.groupIds.at(-1);
+    if (groupId) {
+      if (!groups[groupId]) {
+        groups[groupId] = [];
+      }
+      groups[groupId].push(element);
     }
 
     const commonAABB = labelAABB

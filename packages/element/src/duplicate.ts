@@ -21,7 +21,7 @@ import {
 
 import {
   bindElementsToFramesAfterDuplication,
-  getFrameChildren,
+  getFrameDescendants,
 } from "./frame";
 
 import { normalizeElementOrder } from "./sortElements";
@@ -336,7 +336,7 @@ export const duplicateElements = (
       const groupElements = getElementsInGroup(elements, groupId).flatMap(
         (element) =>
           isFrameLikeElement(element) && !preserveFrameChildrenOrder
-            ? [...getFrameChildren(elements, element.id), element]
+            ? [...getFrameDescendants(elements, element.id), element]
             : [element],
       );
 
@@ -370,16 +370,14 @@ export const duplicateElements = (
         continue;
       }
 
-      const frameChildren = getFrameChildren(elements, frameId);
+      const frameSubtree = [...getFrameDescendants(elements, frameId), element];
+      const frameSubtreeIds = new Set(frameSubtree.map(({ id }) => id));
 
-      const targetIndex = findLastIndex(elementsWithDuplicates, (el) => {
-        return el.frameId === frameId || el.id === frameId;
-      });
-
-      insertBeforeOrAfterIndex(
-        targetIndex,
-        copyElements([...frameChildren, element]),
+      const targetIndex = findLastIndex(elementsWithDuplicates, (el) =>
+        frameSubtreeIds.has(el.id),
       );
+
+      insertBeforeOrAfterIndex(targetIndex, copyElements(frameSubtree));
       continue;
     }
 
