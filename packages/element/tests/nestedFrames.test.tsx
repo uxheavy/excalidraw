@@ -20,9 +20,11 @@ import { API } from "@excalidraw/excalidraw/tests/helpers/api";
 import { Keyboard, Pointer, UI } from "@excalidraw/excalidraw/tests/helpers/ui";
 import {
   act,
+  GlobalTestState,
   mockBoundingClientRect,
   render,
   restoreOriginalGetBoundingClientRect,
+  waitFor,
 } from "@excalidraw/excalidraw/tests/test-utils";
 
 import type { Action } from "@excalidraw/excalidraw/actions/types";
@@ -500,7 +502,7 @@ describe("nested frames", () => {
       ).toEqual([1000, 1020, 800, 900].sort());
     });
 
-    it("should copy a frame's whole subtree", async () => {
+    it("should copy and paste a frame's whole subtree", async () => {
       const copyToClipboard = vi
         .spyOn(clipboard, "copyToClipboard")
         .mockResolvedValue(undefined);
@@ -512,19 +514,35 @@ describe("nested frames", () => {
         await h.app.actionManager.executeAction(actionCopy);
       });
 
-      const copied: ExcalidrawElement[] = JSON.parse(
-        clipboard.serializeAsClipboardJSON({
-          elements: copyToClipboard.mock.calls[0][0],
-          files: null,
-        }),
-      ).elements;
-      expect(copied.map(({ id, frameId }) => [id, frameId])).toEqual([
+      const json = clipboard.serializeAsClipboardJSON({
+        elements: copyToClipboard.mock.calls[0][0],
+        files: null,
+      });
+      copyToClipboard.mockRestore();
+      expect(
+        (JSON.parse(json).elements as ExcalidrawElement[]).map(
+          ({ id, frameId }) => [id, frameId],
+        ),
+      ).toEqual([
         ["leaf", "inner"],
         ["inner", "middle"],
         ["middle", "outer"],
         ["outer", null],
       ]);
-      copyToClipboard.mockRestore();
+
+      Object.assign(document, {
+        elementFromPoint: () => GlobalTestState.interactiveCanvas,
+      });
+      mouse.moveTo(2000, 2000);
+      document.querySelector<HTMLElement>(".excalidraw-container")!.focus();
+      act(() => {
+        h.app.clipboard.pasteFromClipboard(
+          clipboard.createPasteEvent({ types: { "text/plain": json } }),
+        );
+      });
+
+      await waitFor(() => expect(getLiveIds()).toHaveLength(8));
+      expectDuplicatedSubtree();
     });
   });
 
@@ -635,6 +653,38 @@ describe("nested frames", () => {
           actionBringForward,
         ),
       ).toEqual(["member", "leaf", "inner", "middle", "outer"]);
+    });
+
+    it("should step over a grouped nested frame's whole subtree", () => {
+      const { outer, middle, inner, leaf } = createNestedScene();
+      const grouped = <T extends ExcalidrawElement>(element: T) => ({
+        ...element,
+        groupIds: ["group"],
+      });
+      const member = createRectangle("member", [20, 20, 40, 40], outer.id);
+      const other = createRectangle("other", [20, 80, 40, 40], outer.id);
+      API.setElements([
+        leaf,
+        inner,
+        grouped(middle),
+        grouped(member),
+        other,
+        outer,
+      ]);
+      API.setSelectedElements([other]);
+
+      act(() => {
+        h.app.actionManager.executeAction(actionSendBackward);
+      });
+
+      expect(getIds()).toEqual([
+        "other",
+        "leaf",
+        "inner",
+        "middle",
+        "member",
+        "outer",
+      ]);
     });
 
     it("should step an outside element over a frame's whole subtree", () => {

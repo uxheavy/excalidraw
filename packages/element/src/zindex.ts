@@ -10,7 +10,11 @@ import { getElementsInGroup } from "./groups";
 import { syncMovedIndices } from "./fractionalIndex";
 import { getSelectedElements } from "./selection";
 import { getBoundTextElement, getContainerElement } from "./textElement";
-import { getContainingFrames, isElementDescendantOfFrame } from "./frame";
+import {
+  getContainingFrames,
+  getFrameChildren,
+  isElementDescendantOfFrame,
+} from "./frame";
 
 import type { Scene } from "./Scene";
 import type {
@@ -316,7 +320,9 @@ const getTargetIndex = (
 
   if (elementsInSiblingGroup.length) {
     const edgeIndices = elementsInSiblingGroup.map((element) =>
-      isFrameLikeElement(element)
+      isFrameLikeElement(element) &&
+      (element.frameId ||
+        getFrameChildren(elements, element.id).some(isFrameLikeElement))
         ? getFrameEdgeIndex(element.id)
         : elements.indexOf(element),
     );
