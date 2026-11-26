@@ -15,6 +15,7 @@ import {
 } from "@excalidraw/element";
 import {
   elementOverlapsWithFrame,
+  getClippingFrames,
   getTargetFrame,
   isFrameClippable,
   shouldApplyFrameClip,
@@ -461,7 +462,19 @@ const _renderStaticScene = ({
         inFrameGroupsMap,
       )
     ) {
-      frameClip(frame, context, renderConfig, appState);
+      getClippingFrames(targetFrame, elementsMap, appState).forEach(
+        (clippingFrame) => {
+          frameClip(
+            getRenderElementWithPositionOverride(
+              clippingFrame,
+              getRenderState(clippingFrame).offset,
+            ),
+            context,
+            renderConfig,
+            appState,
+          );
+        },
+      );
     }
   };
 

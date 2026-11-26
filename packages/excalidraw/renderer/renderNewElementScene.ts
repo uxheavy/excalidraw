@@ -1,6 +1,7 @@
 import { throttleRAF } from "@excalidraw/common";
 
 import {
+  getClippingFrames,
   getTargetFrame,
   isInvisiblySmallElement,
   renderElement,
@@ -69,7 +70,11 @@ const _renderNewElementScene = ({
           frame &&
           shouldApplyFrameClip(newElement, frame, appState, elementsMap)
         ) {
-          frameClip(frame, context, renderConfig, appState);
+          getClippingFrames(frame, elementsMap, appState).forEach(
+            (clippingFrame) => {
+              frameClip(clippingFrame, context, renderConfig, appState);
+            },
+          );
         }
       }
 

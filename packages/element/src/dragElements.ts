@@ -23,6 +23,7 @@ import {
   updateBoundElements,
 } from "./binding";
 import { getCommonBounds } from "./bounds";
+import { isElementDescendantOfFrame } from "./frame";
 import { getPerfectElementSize } from "./sizeHelpers";
 import { getBoundTextElement } from "./textElement";
 import { getMinTextElementWidth } from "./textMeasurements";
@@ -86,8 +87,14 @@ export const dragSelectedElements = (
     .map((f) => f.id);
 
   if (frames.length > 0) {
+    const sceneElementsMap = scene.getNonDeletedElementsMap();
     for (const element of scene.getNonDeletedElements()) {
-      if (element.frameId !== null && frames.includes(element.frameId)) {
+      if (
+        element.frameId !== null &&
+        frames.some((frameId) =>
+          isElementDescendantOfFrame(element, frameId, sceneElementsMap),
+        )
+      ) {
         elementsToUpdate.add(element);
       }
     }

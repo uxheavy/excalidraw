@@ -167,6 +167,8 @@ import {
   getElementsInResizingFrame,
   getElementsInNewFrame,
   getContainingFrame,
+  getContainingFrames,
+  getInnermostFrame,
   elementOverlapsWithFrame,
   updateFrameMembershipOfSelectedElements,
   getFrameLikeTitle,
@@ -6717,14 +6719,21 @@ class App extends React.Component<AppProps, AppState> {
       .getNonDeletedFramesLikes()
       .filter(
         (frame) =>
-          !frame.locked && isCursorInFrame(sceneCoords, frame, elementsMap),
+          !frame.locked &&
+          [frame, ...getContainingFrames(frame, elementsMap)].every((shown) =>
+            isCursorInFrame(
+              sceneCoords,
+              shown as NonDeleted<ExcalidrawFrameLikeElement>,
+              elementsMap,
+            ),
+          ),
       );
 
-    if (!framesUnderCursor.length) {
+    const topLayerFrame = getInnermostFrame(framesUnderCursor, elementsMap);
+
+    if (!topLayerFrame) {
       return null;
     }
-
-    const topLayerFrame = framesUnderCursor.at(-1)!;
 
     const hitElement = this.getElementsAtPosition(
       sceneCoords.x,
@@ -6762,14 +6771,22 @@ class App extends React.Component<AppProps, AppState> {
           null
         : null;
 
-      if (currentFrame) {
+      const hitFrame = hitElement.frameId
+        ? framesUnderCursor.find((frame) => frame.id === hitElement.frameId) ??
+          null
+        : null;
+
+      if (
+        currentFrame &&
+        !(
+          hitFrame &&
+          getContainingFrames(hitFrame, elementsMap).includes(currentFrame)
+        )
+      ) {
         return currentFrame;
       }
 
-      return hitElement.frameId
-        ? framesUnderCursor.find((frame) => frame.id === hitElement.frameId) ??
-            null
-        : null;
+      return hitFrame;
     }
 
     return topLayerFrame;

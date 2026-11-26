@@ -33,7 +33,11 @@ import {
   isTextElement,
 } from "@excalidraw/element";
 
-import { getContainingFrame, isFrameClippable } from "@excalidraw/element";
+import {
+  getContainingFrame,
+  getContainingFrames,
+  isFrameClippable,
+} from "@excalidraw/element";
 
 import { getCornerRadius, isPathALoop } from "@excalidraw/element";
 
@@ -87,15 +91,15 @@ const maybeWrapNodesInFrameClipPath = (
   ) {
     return null;
   }
-  const frame = getContainingFrame(element, elementsMap);
-  if (frame) {
-    const g = root.ownerDocument.createElementNS(SVG_NS, "g");
-    g.setAttributeNS(SVG_NS, "clip-path", `url(#${frame.id})`);
-    nodes.forEach((node) => g.appendChild(node));
-    return g;
-  }
-
-  return null;
+  return getContainingFrames(element, elementsMap).reduce<SVGElement | null>(
+    (wrapped, frame) => {
+      const g = root.ownerDocument.createElementNS(SVG_NS, "g");
+      g.setAttributeNS(SVG_NS, "clip-path", `url(#${frame.id})`);
+      (wrapped ? [wrapped] : nodes).forEach((node) => g.appendChild(node));
+      return g;
+    },
+    null,
+  );
 };
 
 const renderElementToSvg = (

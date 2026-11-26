@@ -302,10 +302,7 @@ export const getRootElements = <T extends ExcalidrawElement>(
 ) => {
   const frameElements = arrayToMap(getFrameLikeElements(allElements));
   return allElements.filter(
-    (element) =>
-      frameElements.has(element.id) ||
-      !element.frameId ||
-      !frameElements.has(element.frameId),
+    (element) => !element.frameId || !frameElements.has(element.frameId),
   );
 };
 
@@ -473,6 +470,50 @@ export const getContainingFrame = (
     null) as null | ExcalidrawFrameLikeElement;
 };
 
+export const getContainingFrames = (
+  element: ExcalidrawElement,
+  elementsMap: ElementsMap,
+) => {
+  const frames: ExcalidrawFrameLikeElement[] = [];
+  const visitedIds = new Set([element.id]);
+  let frame = getContainingFrame(element, elementsMap);
+
+  while (frame && !visitedIds.has(frame.id)) {
+    visitedIds.add(frame.id);
+    frames.push(frame);
+    frame = getContainingFrame(frame, elementsMap);
+  }
+
+  return frames;
+};
+
+export const isElementDescendantOfFrame = (
+  element: ExcalidrawElement,
+  frameId: ExcalidrawFrameLikeElement["id"],
+  elementsMap: ElementsMap,
+) =>
+  element.frameId === frameId ||
+  getContainingFrames(element, elementsMap).some(
+    (frame) => frame.frameId === frameId,
+  );
+
+export const getInnermostFrame = <T extends ExcalidrawFrameLikeElement>(
+  frames: readonly T[],
+  elementsMap: ElementsMap,
+): T | null => {
+  const enclosingIds = new Set(
+    frames.flatMap((frame) =>
+      getContainingFrames(frame, elementsMap).map(({ id }) => id),
+    ),
+  );
+
+  return (
+    frames.findLast((frame) => !enclosingIds.has(frame.id)) ??
+    frames.at(-1) ??
+    null
+  );
+};
+
 /**
  * Whether frames clip the element to their bounds (as their child, or when
  * dragged into them). Arrows (with their labels) aren't, so that they can
@@ -615,9 +656,10 @@ export const addElementsToFrame = <T extends ElementsMapOrArray>(
     allElements,
     elementsToAdd,
   )) {
-    // don't add frames or their children
     if (
-      isFrameLikeElement(element) ||
+      (isFrameLikeElement(element) &&
+        (element.id === frame.id ||
+          isElementDescendantOfFrame(frame, element.id, elementsMap))) ||
       (element.frameId && otherFrames.has(element.frameId))
     ) {
       continue;
@@ -731,19 +773,25 @@ export const isArrowEndInFrame = (
   elementsMap: ElementsMap,
 ) => {
   const [x1, y1, x2, y2] = getElementAbsoluteCoords(frame, elementsMap);
-  return [arrow.startBinding, arrow.endBinding].some((binding, index) =>
-    binding
-      ? elementsMap.get(binding.elementId)?.frameId === frame.id
-      : isPointWithinBounds(
-          pointFrom(x1, y1),
-          LinearElementEditor.getPointAtIndexGlobalCoordinates(
-            arrow,
-            index ? -1 : 0,
-            elementsMap,
-          ),
-          pointFrom(x2, y2),
-        ),
-  );
+  return [arrow.startBinding, arrow.endBinding].some((binding, index) => {
+    if (binding) {
+      const boundElement = elementsMap.get(binding.elementId);
+      return (
+        !!boundElement &&
+        isElementDescendantOfFrame(boundElement, frame.id, elementsMap)
+      );
+    }
+
+    return isPointWithinBounds(
+      pointFrom(x1, y1),
+      LinearElementEditor.getPointAtIndexGlobalCoordinates(
+        arrow,
+        index ? -1 : 0,
+        elementsMap,
+      ),
+      pointFrom(x2, y2),
+    );
+  });
 };
 
 /**
@@ -1021,6 +1069,25 @@ export const isElementInFrame = (
   }
 
   return false;
+};
+
+export const getClippingFrames = (
+  targetFrame: ExcalidrawFrameLikeElement,
+  elementsMap: ElementsMap,
+  appState: StaticCanvasAppState,
+) => {
+  const frames = new Map<
+    ExcalidrawFrameLikeElement["id"],
+    ExcalidrawFrameLikeElement
+  >();
+  let frame: ExcalidrawFrameLikeElement | null = targetFrame;
+
+  while (frame && !frames.has(frame.id)) {
+    frames.set(frame.id, frame);
+    frame = getTargetFrame(frame, elementsMap, appState);
+  }
+
+  return [...frames.values()];
 };
 
 export const shouldApplyFrameClip = (
